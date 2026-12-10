@@ -112,5 +112,8 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 `);
+try { db.exec('ALTER TABLE workspace_members ADD COLUMN joined_at INTEGER DEFAULT 0;'); } catch {}
+
+
 
 export default db;

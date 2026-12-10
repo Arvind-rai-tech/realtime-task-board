@@ -72,6 +72,20 @@ app.post('/api/auth/login', async (req, res) => {
     res.status(500).json({ error: 'Server error during login' });
   }
 });
+    app.post('/api/auth/reset-password', async (req, res) => {
+     try {
+    const { email, newPassword } = req.body;
+    if (!email || !newPassword) return res.status(400).json({ error: 'Email and new password required' });
+    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    if (!user) return res.status(404).json({ error: 'No account found with this email' });
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    db.prepare('UPDATE users SET password_hash = ? WHERE email = ?').run(passwordHash, email);
+    res.json({ message: 'Password updated successfully' });
+     } catch {
+    res.status(500).json({ error: 'Failed to reset password' });
+    }
+     });
+
 
 app.use('/api/workspaces', createWorkspaceRouter(io));
 app.use('/api/boards', createBoardRouter(io));

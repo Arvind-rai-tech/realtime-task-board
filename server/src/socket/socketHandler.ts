@@ -34,10 +34,11 @@ export function setupSocketHandlers(io: Server) {
     socket.join(`user:${userId}`);
     let currentBoardId: string | null = null;
 
-    function broadcastPresence(boardId: string) {
+     function broadcastPresence(boardId: string) {
       const usersMap = boardPresence.get(boardId);
-      const list = usersMap ? Array.from(usersMap.values()) : [];
-      io.to(`board:${boardId}`).emit('presence-update', list);
+      const uniqueByUser = new Map<string, ActiveUser>();
+      usersMap?.forEach((u) => uniqueByUser.set(u.userId, u));
+      io.to(`board:${boardId}`).emit('presence-update', Array.from(uniqueByUser.values()));
     }
 
     socket.on('join-board', (boardId: string) => {
