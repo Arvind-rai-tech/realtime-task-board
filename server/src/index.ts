@@ -6,6 +6,11 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import db from './db';
+import { createWorkspaceRouter } from './routes/workspaceRoutes';
+import { createBoardRouter } from './routes/boardRoutes';
+import { createCardRouter } from './routes/cardRoutes';
+import { createCardExtrasRouter } from './routes/cardExtrasRoutes';
+import { setupSocketHandlers } from './socket/socketHandler';
 
 const app = express();
 app.use(cors());
@@ -18,7 +23,14 @@ const io = new Server(server, {
 
 const JWT_SECRET = process.env.JWT_SECRET || 'taskboard_secret_key_2026';
 
-// 1. Sign Up API
+app.get('/', (_req, res) => {
+  res.json({ status: 'ok', service: 'Real-Time Collaborative Task Board API' });
+});
+
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok' });
+});
+
 app.post('/api/auth/signup', async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -40,12 +52,11 @@ app.post('/api/auth/signup', async (req, res) => {
 
     const token = jwt.sign({ userId: id, email }, JWT_SECRET, { expiresIn: '7d' });
     res.status(201).json({ token, user: { id, name, email } });
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: 'Server error during signup' });
   }
 });
 
-// 2. Login API
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -57,26 +68,19 @@ app.post('/api/auth/login', async (req, res) => {
 
     const token = jwt.sign({ userId: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
     res.json({ token, user: { id: user.id, name: user.name, email: user.email } });
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: 'Server error during login' });
   }
 });
 
-// 3. Socket.io Connection
-io.on('connection', (socket) => {
-  console.log('Socket connected:', socket.id);
+app.use('/api/workspaces', createWorkspaceRouter(io));
+app.use('/api/boards', createBoardRouter(io));
+app.use('/api/boards', createCardRouter(io));
+app.use('/api/boards', createCardExtrasRouter(io));
 
-  socket.on('disconnect', () => {
-    console.log('Socket disconnected:', socket.id);
-  });
-});
+setupSocketHandlers(io);
 
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', message: 'Task Board Server Running' });
-});
-
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
-
