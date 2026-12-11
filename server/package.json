@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "cd ../client && npm install && npm run build && cd ../server && npm install",
+    "start": "npx tsx src/index.ts",
+    "test": "npx tsx src/tests/integrationTest.ts && npx tsx src/tests/loadTest50.ts"
   },
   "keywords": [],
   "author": "",

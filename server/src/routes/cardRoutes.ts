@@ -13,85 +13,135 @@ export function createCardRouter(io: Server) {
       FROM boards b
       JOIN workspace_members wm ON b.workspace_id = wm.workspace_id
       WHERE b.id = ? AND wm.user_id = ?
-    `).get(boardId, userId) as { role: 'Owner' | 'Admin' | 'Member' | 'Viewer'; workspace_id: string } | undefined;
-  }
-
-  function logActivity(boardId: string, userId: string, action: string, details: string, cardId: string, prev: any, next: any) {
-    db.prepare(`
-      INSERT INTO activity_logs (id, board_id, card_id, user_id, action, details, previous_state, new_state, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(crypto.randomUUID(), boardId, cardId, userId, action, details, prev ? JSON.stringify(prev) : null, next ? JSON.stringify(next) : null, Date.now());
+    `).get(boardId, userId) as { role: string; workspace_id: string } | undefined;
   }
 
   router.post('/:boardId/cards', authenticateToken, (req: AuthRequest, res: Response) => {
     const boardId = String(req.params.boardId);
-    const { listId, title, description = '', assigneeId = null, labels = [], dueDate = null, position } = req.body;
+    const { listId, title, description = '', assigneeId = null, labels = [], dueDate = null, checklist = [], position } = req.body;
+
     const access = getBoardMemberRole(boardId, req.user!.userId);
-    if (!access || access.role === 'Viewer') return res.status(403).json({ error: 'Viewers cannot create cards' });
+    if (!access || access.role === 'Viewer') {
+      return res.status(403).json({ error: 'Viewers cannot create cards' });
+    }
+
+    if (!title || typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ error: 'Card title is required' });
+    }
+
+    const validList = db.prepare('SELECT id FROM lists WHERE id = ? AND board_id = ?').get(listId, boardId);
+    if (!validList) {
+      return res.status(400).json({ error: 'Invalid listId: list does not belong to this board' });
+    }
+
+    if (assigneeId) {
+      const validAssignee = db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(access.workspace_id, assigneeId);
+      if (!validAssignee) return res.status(400).json({ error: 'Assignee must belong to this workspace' });
+    }
+
+    if (!Array.isArray(labels) || (dueDate !== null && isNaN(Number(dueDate)))) {
+      return res.status(400).json({ error: 'Invalid labels or dueDate format' });
+    }
 
     const id = crypto.randomUUID();
-    const pos = position ?? Date.now();
     const now = Date.now();
-    const newCard = { id, list_id: listId, board_id: boardId, title, description, assignee_id: assigneeId, labels: JSON.stringify(labels), due_date: dueDate, checklist: '[]', position: pos, is_archived: 0, version: 1, updated_at: now };
+    const cardPos = typeof position === 'number' ? position : now;
 
-    db.prepare('INSERT INTO cards (id, list_id, board_id, title, description, assignee_id, labels, due_date, checklist, position, is_archived, version, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?)').run(id, listId, boardId, title, description, assigneeId, newCard.labels, dueDate, '[]', pos, now);
-    logActivity(boardId, req.user!.userId, 'created_card', `Created card "${title}"`, id, null, newCard);
+    db.prepare(`
+      INSERT INTO cards (id, list_id, board_id, title, description, assignee_id, labels, due_date, checklist, position, is_archived, version, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?)
+    `).run(id, listId, boardId, title.trim(), description, assigneeId, JSON.stringify(labels), dueDate, JSON.stringify(checklist), cardPos, now);
+
+    db.prepare('INSERT INTO activity_logs (id, board_id, card_id, user_id, action, details, previous_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(crypto.randomUUID(), boardId, id, req.user!.userId, 'created_card', `Created card "${title.trim()}"`, null, now);
 
     if (assigneeId && assigneeId !== req.user!.userId) {
       const notifId = crypto.randomUUID();
-      db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(notifId, assigneeId, boardId, id, `You were assigned to "${title}"`, now);
-      io.to(`user:${assigneeId}`).emit('notification', { id: notifId, boardId, cardId: id, message: `You were assigned to "${title}"`, createdAt: now });
+      db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(notifId, assigneeId, boardId, id, `You were assigned to "${title.trim()}"`, now);
+      io.to(`user:${assigneeId}`).emit('notification', { id: notifId, boardId, cardId: id, message: `You were assigned to "${title.trim()}"`, createdAt: now });
     }
 
+    const created = db.prepare('SELECT * FROM cards WHERE id = ?').get(id);
     io.to(`board:${boardId}`).emit('board-synced', { boardId });
-    res.status(201).json(newCard);
+    res.status(201).json(created);
   });
 
   router.patch('/cards/:cardId', authenticateToken, (req: AuthRequest, res: Response) => {
     const cardId = String(req.params.cardId);
-    const existing = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as any;
-    if (!existing) return res.status(404).json({ error: 'Card not found' });
+    const card = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as any;
+    if (!card) return res.status(404).json({ error: 'Card not found' });
 
-    const access = getBoardMemberRole(existing.board_id, req.user!.userId);
-    if (!access || access.role === 'Viewer') return res.status(403).json({ error: 'Viewers cannot edit cards' });
-
-    if (req.body.expectedVersion !== undefined && !req.body.forceOverwrite && existing.version !== req.body.expectedVersion) {
-      return res.status(409).json({ error: 'Conflict detected', serverCard: existing });
+    const access = getBoardMemberRole(card.board_id, req.user!.userId);
+    if (!access || access.role === 'Viewer') {
+      return res.status(403).json({ error: 'Viewers cannot edit cards' });
     }
 
-    const updated = {
-      ...existing,
-      list_id: req.body.list_id ?? existing.list_id,
-      title: req.body.title ?? existing.title,
-      description: req.body.description ?? existing.description,
-      assignee_id: req.body.assignee_id !== undefined ? req.body.assignee_id : existing.assignee_id,
-      labels: req.body.labels !== undefined ? JSON.stringify(req.body.labels) : existing.labels,
-      due_date: req.body.due_date !== undefined ? req.body.due_date : existing.due_date,
-      checklist: req.body.checklist !== undefined ? JSON.stringify(req.body.checklist) : existing.checklist,
-      position: req.body.position ?? existing.position,
-      is_archived: req.body.is_archived !== undefined ? (req.body.is_archived ? 1 : 0) : existing.is_archived,
-      version: existing.version + 1,
-      updated_at: Date.now()
-    };
+    const { title, description, assignee_id, labels, due_date, checklist, list_id, position, is_archived, expectedVersion, forceOverwrite } = req.body;
 
-    db.prepare('UPDATE cards SET list_id = ?, title = ?, description = ?, assignee_id = ?, labels = ?, due_date = ?, checklist = ?, position = ?, is_archived = ?, version = ?, updated_at = ? WHERE id = ?').run(updated.list_id, updated.title, updated.description, updated.assignee_id, updated.labels, updated.due_date, updated.checklist, updated.position, updated.is_archived, updated.version, updated.updated_at, cardId);
-    logActivity(existing.board_id, req.user!.userId, existing.list_id !== updated.list_id ? 'moved_card' : 'updated_card', `Updated "${updated.title}"`, cardId, existing, updated);
+    if (title !== undefined && (typeof title !== 'string' || !title.trim())) {
+      return res.status(400).json({ error: 'Card title cannot be empty' });
+    }
 
-    io.to(`board:${existing.board_id}`).emit('board-synced', { boardId: existing.board_id });
+    if (list_id !== undefined) {
+      const validList = db.prepare('SELECT id FROM lists WHERE id = ? AND board_id = ?').get(list_id, card.board_id);
+      if (!validList) return res.status(400).json({ error: 'Target list does not belong to this board' });
+    }
+
+    if (assignee_id) {
+      const validAssignee = db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(access.workspace_id, assignee_id);
+      if (!validAssignee) return res.status(400).json({ error: 'Assignee must belong to this workspace' });
+    }
+
+    if (expectedVersion !== undefined && !forceOverwrite && Number(expectedVersion) !== card.version) {
+      return res.status(409).json({
+        error: 'Conflict detected: card was modified by another user',
+        serverCard: card
+      });
+    }
+
+    const nextTitle = title !== undefined ? title.trim() : card.title;
+    const nextDesc = description !== undefined ? description : card.description;
+    const nextAssignee = assignee_id !== undefined ? assignee_id : card.assignee_id;
+    const nextLabels = labels !== undefined ? (typeof labels === 'string' ? labels : JSON.stringify(labels)) : card.labels;
+    const nextDue = due_date !== undefined ? due_date : card.due_date;
+    const nextChecklist = checklist !== undefined ? (typeof checklist === 'string' ? checklist : JSON.stringify(checklist)) : card.checklist;
+    const nextListId = list_id !== undefined ? list_id : card.list_id;
+    const nextPos = position !== undefined ? position : card.position;
+    const nextArchived = is_archived !== undefined ? is_archived : card.is_archived;
+    const nextVersion = card.version + 1;
+    const now = Date.now();
+
+    db.prepare(`
+      UPDATE cards
+      SET title = ?, description = ?, assignee_id = ?, labels = ?, due_date = ?, checklist = ?, list_id = ?, position = ?, is_archived = ?, version = ?, updated_at = ?
+      WHERE id = ?
+    `).run(nextTitle, nextDesc, nextAssignee, nextLabels, nextDue, nextChecklist, nextListId, nextPos, nextArchived, nextVersion, now, cardId);
+
+    const actionType = list_id !== undefined && list_id !== card.list_id ? 'moved_card' : 'updated_card';
+    db.prepare('INSERT INTO activity_logs (id, board_id, card_id, user_id, action, details, previous_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(crypto.randomUUID(), card.board_id, cardId, req.user!.userId, actionType, `Updated "${nextTitle}"`, JSON.stringify(card), now);
+
+    const updated = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId);
+    io.to(`board:${card.board_id}`).emit('board-synced', { boardId: card.board_id });
     res.json(updated);
   });
 
   router.delete('/cards/:cardId', authenticateToken, (req: AuthRequest, res: Response) => {
     const cardId = String(req.params.cardId);
-    const existing = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as any;
-    if (!existing) return res.status(404).json({ error: 'Card not found' });
+    const card = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as any;
+    if (!card) return res.status(404).json({ error: 'Card not found' });
 
-    const access = getBoardMemberRole(existing.board_id, req.user!.userId);
-    if (!access || access.role === 'Viewer') return res.status(403).json({ error: 'Permission denied' });
+    const access = getBoardMemberRole(card.board_id, req.user!.userId);
+    if (!access || access.role === 'Viewer') {
+      return res.status(403).json({ error: 'Viewers cannot delete cards' });
+    }
 
     db.prepare('DELETE FROM cards WHERE id = ?').run(cardId);
-    logActivity(existing.board_id, req.user!.userId, 'deleted_card', `Deleted "${existing.title}"`, cardId, existing, null);
-    io.to(`board:${existing.board_id}`).emit('board-synced', { boardId: existing.board_id });
+    db.prepare('INSERT INTO activity_logs (id, board_id, card_id, user_id, action, details, previous_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(crypto.randomUUID(), card.board_id, cardId, req.user!.userId, 'deleted_card', `Deleted "${card.title}"`, JSON.stringify(card), Date.now());
+
+    io.to(`board:${card.board_id}`).emit('board-synced', { boardId: card.board_id });
     res.json({ deleted: true });
   });
 

@@ -18,13 +18,21 @@ export function createCardExtrasRouter(io: Server) {
 
   router.get('/cards/:cardId/comments', authenticateToken, (req: AuthRequest, res: Response) => {
     const cardId = String(req.params.cardId);
+    const card = db.prepare('SELECT board_id FROM cards WHERE id = ?').get(cardId) as any;
+    if (!card) return res.status(404).json({ error: 'Card not found' });
+
+    const access = getBoardMemberRole(card.board_id, req.user!.userId);
+    if (!access) return res.status(403).json({ error: 'Unauthorized: Not a member of this workspace' });
+
     const comments = db.prepare('SELECT c.*, u.name as user_name FROM comments c JOIN users u ON c.user_id = u.id WHERE c.card_id = ? ORDER BY c.created_at ASC').all(cardId);
     res.json(comments);
   });
 
   router.post('/cards/:cardId/comments', authenticateToken, (req: AuthRequest, res: Response) => {
     const cardId = String(req.params.cardId);
-    const { content } = req.body;
+    const content = typeof req.body.content === 'string' ? req.body.content.trim() : '';
+    if (!content) return res.status(400).json({ error: 'Comment content cannot be empty' });
+
     const card = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as any;
     if (!card) return res.status(404).json({ error: 'Card not found' });
 
@@ -90,6 +98,11 @@ export function createCardExtrasRouter(io: Server) {
     });
 
     res.json(db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30').all(userId));
+  });
+
+  router.patch('/notifications/:notifId/read', authenticateToken, (req: AuthRequest, res: Response) => {
+    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(String(req.params.notifId), req.user!.userId);
+    res.json({ ok: true });
   });
 
   return router;

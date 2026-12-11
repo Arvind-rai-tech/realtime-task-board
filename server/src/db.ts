@@ -115,5 +115,14 @@ db.exec(`
 try { db.exec('ALTER TABLE workspace_members ADD COLUMN joined_at INTEGER DEFAULT 0;'); } catch {}
 
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS password_resets (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used INTEGER DEFAULT 0,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+`);
 
 export default db;

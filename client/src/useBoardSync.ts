@@ -69,11 +69,25 @@ export function useBoardSync(user: User | null) {
   }, [user?.id]);
 
 
-  useEffect(() => {
-    if (!user) return;
-    apiFetch('/api/workspaces').then((ws: Workspace[]) => { setWorkspaces(ws); if (ws.length > 0 && !currentWorkspace) setCurrentWorkspace(ws[0]); }).catch(() => {});
+   useEffect(() => {
+    if (!user) {
+      setWorkspaces([]);
+      setCurrentWorkspace(null);
+      setBoards([]);
+      setCurrentBoardId(null);
+      setBoard(null);
+      setMembers([]);
+      return;
+    }
+    setCurrentWorkspace(null);
+    setCurrentBoardId(null);
+    apiFetch('/api/workspaces').then((ws: Workspace[]) => {
+      setWorkspaces(ws);
+      if (ws.length > 0) setCurrentWorkspace(ws[0]);
+    }).catch(() => {});
     apiFetch('/api/boards/notifications/me').then(setNotifications).catch(() => {});
-  }, [user]);
+  }, [user?.id]);
+
 
   useEffect(() => {
     if (!currentWorkspace) return;

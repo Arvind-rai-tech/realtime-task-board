@@ -2,7 +2,11 @@ import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import db from '../db';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'taskboard_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('FATAL: JWT_SECRET environment variable is required');
+}
+
 
 interface ActiveUser {
   socketId: string;
@@ -18,7 +22,14 @@ export function setupSocketHandlers(io: Server) {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Authentication required'));
     try {
-      const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; email: string };
+      const decoded = jwt.verify(token, JWT_SECRET!);
+      if (
+        typeof decoded === 'string' ||
+        typeof decoded.userId !== 'string' ||
+        typeof decoded.email !== 'string'
+      ) {
+        return next(new Error('Invalid token'));
+      }
       (socket as any).user = decoded;
       next();
     } catch {

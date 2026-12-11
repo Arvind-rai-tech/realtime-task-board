@@ -2,14 +2,16 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import db from '../db';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'taskboard_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('FATAL: JWT_SECRET environment variable is required');
+}
 
 export interface AuthRequest extends Request {
   user?: {
     userId: string;
     email: string;
   };
-  memberRole?: 'Owner' | 'Admin' | 'Member' | 'Viewer';
 }
 
 export function authenticateToken(req: AuthRequest, res: Response, next: NextFunction) {
@@ -21,7 +23,7 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; email: string };
+    const decoded = jwt.verify(token, JWT_SECRET!) as { userId: string; email: string };
     req.user = decoded;
     next();
   } catch {
@@ -31,26 +33,24 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
 
 export function requireRole(allowedRoles: Array<'Owner' | 'Admin' | 'Member' | 'Viewer'>) {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
+    const workspaceId = req.params.workspaceId || req.body.workspaceId;
     const userId = req.user?.userId;
-    const workspaceId = req.params.workspaceId || req.body.workspaceId || req.query.workspaceId;
 
-    if (!userId || !workspaceId) {
-      return res.status(400).json({ error: 'Workspace ID and user authentication required' });
+    if (!workspaceId || !userId) {
+      return res.status(400).json({ error: 'Workspace ID and User ID required' });
     }
 
-    const member = db.prepare(
-      'SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?'
-    ).get(workspaceId, userId) as { role: 'Owner' | 'Admin' | 'Member' | 'Viewer' } | undefined;
+    const member = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+      .get(workspaceId, userId) as { role: 'Owner' | 'Admin' | 'Member' | 'Viewer' } | undefined;
 
     if (!member) {
-      return res.status(403).json({ error: 'You do not belong to this workspace' });
+      return res.status(403).json({ error: 'Not a member of this workspace' });
     }
 
     if (!allowedRoles.includes(member.role)) {
-      return res.status(403).json({ error: `Role '${member.role}' is not allowed to perform this action` });
+      return res.status(403).json({ error: `Permission denied for role: ${member.role}` });
     }
 
-    req.memberRole = member.role;
     next();
   };
 }
