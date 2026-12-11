@@ -43,18 +43,7 @@ export function createCardExtrasRouter(io: Server) {
     const createdAt = Date.now();
     db.prepare('INSERT INTO comments (id, card_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)').run(id, cardId, req.user!.userId, content, createdAt);
 
-    // const mentions = content.match(/@(\w+)/g);
-    // if (mentions) {
-    //   const members = db.prepare('SELECT u.id, u.name FROM workspace_members wm JOIN users u ON wm.user_id = u.id WHERE wm.workspace_id = ?').all(access.workspace_id) as Array<{ id: string; name: string }>;
-    //   mentions.forEach((m: string) => {
-    //     const mentioned = members.find(mem => mem.name.toLowerCase().startsWith(m.slice(1).toLowerCase()));
-    //     if (mentioned && mentioned.id !== req.user!.userId) {
-    //       const notifId = crypto.randomUUID();
-    //       db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(notifId, mentioned.id, card.board_id, cardId, `Mentioned in "${card.title}"`, createdAt);
-    //       io.to(`user:${mentioned.id}`).emit('notification', { id: notifId, boardId: card.board_id, cardId, message: `Mentioned in "${card.title}"`, createdAt });
-    //     }
-    //   });
-    // }
+    
         const mentions = content.match(/@(\w+)/g);
     const notifiedUsers = new Set<string>();
     const members = db.prepare('SELECT u.id, u.name FROM workspace_members wm JOIN users u ON wm.user_id = u.id WHERE wm.workspace_id = ?').all(access.workspace_id) as Array<{ id: string; name: string }>;
@@ -121,8 +110,14 @@ export function createCardExtrasRouter(io: Server) {
         db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(crypto.randomUUID(), userId, card.board_id, card.id, `Due within 24h: "${card.title}"`, Date.now());
       }
     });
+      res.json(db.prepare(`
+  SELECT n.* FROM notifications n
+  JOIN boards b ON n.board_id = b.id
+  JOIN workspace_members wm ON b.workspace_id = wm.workspace_id AND wm.user_id = n.user_id
+  WHERE n.user_id = ?
+  ORDER BY n.created_at DESC LIMIT 30
+`).all(userId));
 
-    res.json(db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30').all(userId));
   });
 
   router.patch('/notifications/:notifId/read', authenticateToken, (req: AuthRequest, res: Response) => {
