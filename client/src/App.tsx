@@ -56,8 +56,9 @@ export default function App() {
             <div className="bg-amber-500/15 border-b border-amber-500/30 px-5 py-2 flex items-center justify-between text-xs">
               <span className="text-amber-500 font-medium flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> Conflict on "{sync.conflictInfo.serverCard.title}"</span>
               <div className="flex gap-2">
-                <button onClick={() => { sync.setConflictInfo(null); if (sync.currentBoardId) sync.loadBoardData(sync.currentBoardId); }} className="px-3 py-1 rounded bg-slate-800 text-white">Keep Server</button>
-                <button onClick={async () => { await apiFetch(`/api/boards/cards/${sync.conflictInfo!.cardId}`, { method: 'PATCH', body: JSON.stringify({ ...sync.conflictInfo!.localUpdates, forceOverwrite: true }) }); sync.setConflictInfo(null); if (sync.currentBoardId) sync.loadBoardData(sync.currentBoardId); }} className="px-3 py-1 rounded bg-amber-600 text-white">Overwrite</button>
+                <button onClick={() => { sync.dismissFirstConflict(); if (sync.currentBoardId) sync.loadBoardData(sync.currentBoardId); }} className="px-3 py-1 rounded bg-slate-800 text-white">Keep Server</button>
+                <button onClick={async () => { await apiFetch(`/api/boards/cards/${sync.conflictInfo!.cardId}`, { method: 'PATCH', body: JSON.stringify({ ...sync.conflictInfo!.localUpdates, expectedVersion: sync.conflictInfo!.serverCard.version, forceOverwrite: true }) }); sync.dismissFirstConflict(); if (sync.currentBoardId) sync.loadBoardData(sync.currentBoardId); }} className="px-3 py-1 rounded bg-amber-600 text-white">Overwrite</button>
+
               </div>
             </div>
           )}

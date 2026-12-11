@@ -3,6 +3,12 @@ import { io, Socket } from 'socket.io-client';
 import { API_URL, apiFetch, getToken, getOfflineQueue, enqueueOfflineAction, removeOfflineAction } from './api';
 import type { User, Workspace, WorkspaceMember, Board, BoardList, Card, ActivityLog, NotificationItem, PresenceUser } from './types';
 
+export interface ConflictItem {
+  cardId: string;
+  localUpdates: any;
+  serverCard: Card;
+}
+
 export function useBoardSync(user: User | null) {
   const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline' | 'reconnecting' | 'syncing'>('online');
   const [pendingOfflineCount, setPendingOfflineCount] = useState(() => getOfflineQueue().length);
@@ -18,11 +24,15 @@ export function useBoardSync(user: User | null) {
   const [role, setRole] = useState<string>('Member');
   const [presence, setPresence] = useState<PresenceUser[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [conflictInfo, setConflictInfo] = useState<{ cardId: string; localUpdates: any; serverCard: Card } | null>(null);
+  const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
 
   const socketRef = useRef<Socket | null>(null);
   const currentBoardIdRef = useRef<string | null>(null);
+  const isSyncingRef = useRef(false);
   currentBoardIdRef.current = currentBoardId;
+
+  const conflictInfo = conflicts[0] || null;
+  const dismissFirstConflict = useCallback(() => setConflicts(prev => prev.slice(1)), []);
 
   const loadBoardData = useCallback(async (boardId: string) => {
     try {
@@ -32,29 +42,36 @@ export function useBoardSync(user: User | null) {
   }, []);
 
   const syncOfflineQueue = useCallback(async () => {
+    if (isSyncingRef.current) return;
     const queue = getOfflineQueue();
     if (queue.length === 0) return;
+
+    isSyncingRef.current = true;
     setConnectionStatus('syncing');
-    for (const item of queue) {
-      try {
-        await apiFetch(item.url, { method: item.method, body: item.body ? JSON.stringify(item.body) : undefined });
-        removeOfflineAction(item.id);
-      } catch (err: any) {
-        if (err.status === 409 && err.data?.serverCard) {
+    try {
+      for (const item of queue) {
+        try {
+          await apiFetch(item.url, { method: item.method, body: item.body ? JSON.stringify(item.body) : undefined });
           removeOfflineAction(item.id);
-          setConflictInfo({ cardId: err.data.serverCard.id, localUpdates: item.body, serverCard: err.data.serverCard });
-        } else if (!err.status) {
-          setConnectionStatus('offline');
-          setPendingOfflineCount(getOfflineQueue().length);
-          return;
-        } else {
-          removeOfflineAction(item.id);
+        } catch (err: any) {
+          if (err.status === 409 && err.data?.serverCard) {
+            removeOfflineAction(item.id);
+            setConflicts(prev => [...prev, { cardId: err.data.serverCard.id, localUpdates: item.body, serverCard: err.data.serverCard }]);
+          } else if (!err.status) {
+            setConnectionStatus('offline');
+            setPendingOfflineCount(getOfflineQueue().length);
+            return;
+          } else {
+            removeOfflineAction(item.id);
+          }
         }
       }
+      setPendingOfflineCount(getOfflineQueue().length);
+      setConnectionStatus('online');
+      if (currentBoardIdRef.current) loadBoardData(currentBoardIdRef.current);
+    } finally {
+      isSyncingRef.current = false;
     }
-    setPendingOfflineCount(getOfflineQueue().length);
-    setConnectionStatus('online');
-    if (currentBoardIdRef.current) loadBoardData(currentBoardIdRef.current);
   }, [loadBoardData]);
 
   useEffect(() => {
@@ -144,7 +161,7 @@ export function useBoardSync(user: User | null) {
       if (currentBoardIdRef.current) loadBoardData(currentBoardIdRef.current);
     } catch (err: any) {
       if (err.status === 409 && err.data?.serverCard) {
-        setConflictInfo({ cardId: err.data.serverCard.id, localUpdates: body, serverCard: err.data.serverCard });
+        setConflicts(prev => [...prev, { cardId: err.data.serverCard.id, localUpdates: body, serverCard: err.data.serverCard }]);
       } else if (!err.status) {
         enqueueOfflineAction({ url, method, body });
         setPendingOfflineCount(getOfflineQueue().length);
@@ -158,6 +175,6 @@ export function useBoardSync(user: User | null) {
   return {
     connectionStatus, pendingOfflineCount, workspaces, setWorkspaces, currentWorkspace, setCurrentWorkspace,
     members, setMembers, boards, setBoards, currentBoardId, setCurrentBoardId, board, lists, cards,
-    activities, role, presence, notifications, conflictInfo, setConflictInfo, socketRef, loadBoardData, mutateWithOffline
+    activities, role, presence, notifications, conflictInfo, conflicts, dismissFirstConflict, socketRef, loadBoardData, mutateWithOffline
   };
 }

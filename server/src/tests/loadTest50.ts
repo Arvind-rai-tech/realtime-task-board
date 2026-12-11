@@ -70,15 +70,19 @@ async function runLoadTest() {
   const opDuration = Date.now() - opStart;
   await new Promise(r => setTimeout(r, 800));
 
-  const serverFinal = await req(`/api/boards/${boardId}/full`, 'GET', ownerToken);
-  const expectedDoneOrder = serverFinal.data.cards.filter((c: any) => c.list_id === doneListId).map((c: any) => c.id);
-  assert.strictEqual(expectedDoneOrder.length, USER_COUNT);
+   const serverFinal = await req(`/api/boards/${boardId}/full`, 'GET', ownerToken);
+  const expectedLists = serverFinal.data.lists.map((l: any) => l.id);
+  const expectedCards = serverFinal.data.cards.map((c: any) => ({ id: c.id, list_id: c.list_id, title: c.title, version: c.version }));
+  assert.strictEqual(expectedCards.filter((c: any) => c.list_id === doneListId).length, USER_COUNT);
 
   const clientViews = await Promise.all(users.map(u => req(`/api/boards/${boardId}/full`, 'GET', u.token)));
   for (let i = 0; i < USER_COUNT; i++) {
-    const clientOrder = clientViews[i].data.cards.filter((c: any) => c.list_id === doneListId).map((c: any) => c.id);
-    assert.deepStrictEqual(clientOrder, expectedDoneOrder);
+    const cLists = clientViews[i].data.lists.map((l: any) => l.id);
+    const cCards = clientViews[i].data.cards.map((c: any) => ({ id: c.id, list_id: c.list_id, title: c.title, version: c.version }));
+    assert.deepStrictEqual(cLists, expectedLists, `Client ${i} lists diverged`);
+    assert.deepStrictEqual(cCards, expectedCards, `Client ${i} complete card state diverged`);
   }
+
 
   const totalBroadcasts = users.reduce((sum, u) => sum + u.syncEvents, 0);
   users.forEach(u => u.socket.disconnect());
@@ -88,7 +92,8 @@ async function runLoadTest() {
   console.log(`Same-Card Contention Check: 1 succeeded (200), ${conflictEdits} safely blocked (409)`);
   console.log(`Concurrent Card Creations + Same-List Moves: 100 ops in ${opDuration}ms`);
   console.log(`Total Real-Time Sync Broadcasts Delivered: ${totalBroadcasts}`);
-  console.log(`All 50 Clients Independent State & Ordering Match: 100% VERIFIED (${expectedDoneOrder.length}/${USER_COUNT})`);
+  console.log(`All 50 Clients Complete Board State & Ordering Match: 100% VERIFIED (${USER_COUNT}/${USER_COUNT})`);
+
 }
 
 runLoadTest().catch(err => { console.error('LOAD TEST FAILED:', err); process.exit(1); });

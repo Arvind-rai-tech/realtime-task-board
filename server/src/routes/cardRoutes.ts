@@ -81,14 +81,16 @@ export function createCardRouter(io: Server) {
     }
 
     // Strict Optimistic Concurrency Control: prevent silent overwrites
-    if (!forceOverwrite) {
-      if (expectedVersion === undefined || Number(expectedVersion) !== card.version) {
-        return res.status(409).json({
-          error: 'Conflict detected: card was modified by another user',
-          serverCard: card
-        });
-      }
+        if (expectedVersion === undefined || isNaN(Number(expectedVersion))) {
+      return res.status(400).json({ error: 'expectedVersion is required for card updates' });
     }
+    if (!forceOverwrite && Number(expectedVersion) !== card.version) {
+      return res.status(409).json({
+        error: 'Conflict detected: card was modified by another user',
+        serverCard: card
+      });
+    }
+
 
     const nextTitle = title !== undefined ? title.trim() : card.title;
     const nextDesc = description !== undefined ? description : card.description;

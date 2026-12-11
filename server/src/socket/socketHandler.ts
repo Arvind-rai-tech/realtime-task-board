@@ -59,6 +59,7 @@ export function setupSocketHandlers(io: Server) {
       io.to(`board:${boardId}`).emit('presence-update', Array.from(uniqueByUser.values()));
     }
 
+
     socket.on('join-board', (boardId: string) => {
       const member = db.prepare(`
         SELECT wm.role FROM boards b
@@ -66,6 +67,16 @@ export function setupSocketHandlers(io: Server) {
         WHERE b.id = ? AND wm.user_id = ?
       `).get(boardId, user.userId);
       if (!member) return;
+            for (const room of socket.rooms) {
+        if (room.startsWith('board:') && room !== `board:${boardId}`) {
+          const oldBoardId = room.replace('board:', '');
+          socket.leave(room);
+          if (boardPresence.get(oldBoardId)?.delete(socket.id)) {
+            broadcastPresence(oldBoardId);
+          }
+        }
+      }
+
 
       socket.join(`board:${boardId}`);
       if (!boardPresence.has(boardId)) boardPresence.set(boardId, new Map());

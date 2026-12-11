@@ -43,8 +43,8 @@ export function createBoardRouter(io: Server) {
     if (!access) return res.status(403).json({ error: 'Access denied' });
 
     const board = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId);
-    const lists = db.prepare('SELECT * FROM lists WHERE board_id = ? ORDER BY position ASC').all(boardId);
-    const cards = db.prepare('SELECT * FROM cards WHERE board_id = ? ORDER BY position ASC').all(boardId);
+    const lists = db.prepare('SELECT * FROM lists WHERE board_id = ? ORDER BY position ASC, id ASC').all(boardId);
+    const cards = db.prepare('SELECT * FROM cards WHERE board_id = ? ORDER BY position ASC, updated_at ASC, id ASC').all(boardId);
     const activities = db.prepare('SELECT a.*, u.name as user_name FROM activity_logs a JOIN users u ON a.user_id = u.id WHERE a.board_id = ? ORDER BY a.created_at DESC LIMIT 50').all(boardId);
     res.json({ board, lists, cards, activities, role: access.role });
   });
