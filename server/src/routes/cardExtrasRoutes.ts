@@ -43,18 +43,43 @@ export function createCardExtrasRouter(io: Server) {
     const createdAt = Date.now();
     db.prepare('INSERT INTO comments (id, card_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)').run(id, cardId, req.user!.userId, content, createdAt);
 
-    const mentions = content.match(/@(\w+)/g);
+    // const mentions = content.match(/@(\w+)/g);
+    // if (mentions) {
+    //   const members = db.prepare('SELECT u.id, u.name FROM workspace_members wm JOIN users u ON wm.user_id = u.id WHERE wm.workspace_id = ?').all(access.workspace_id) as Array<{ id: string; name: string }>;
+    //   mentions.forEach((m: string) => {
+    //     const mentioned = members.find(mem => mem.name.toLowerCase().startsWith(m.slice(1).toLowerCase()));
+    //     if (mentioned && mentioned.id !== req.user!.userId) {
+    //       const notifId = crypto.randomUUID();
+    //       db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(notifId, mentioned.id, card.board_id, cardId, `Mentioned in "${card.title}"`, createdAt);
+    //       io.to(`user:${mentioned.id}`).emit('notification', { id: notifId, boardId: card.board_id, cardId, message: `Mentioned in "${card.title}"`, createdAt });
+    //     }
+    //   });
+    // }
+        const mentions = content.match(/@(\w+)/g);
+    const notifiedUsers = new Set<string>();
+    const members = db.prepare('SELECT u.id, u.name FROM workspace_members wm JOIN users u ON wm.user_id = u.id WHERE wm.workspace_id = ?').all(access.workspace_id) as Array<{ id: string; name: string }>;
+
     if (mentions) {
-      const members = db.prepare('SELECT u.id, u.name FROM workspace_members wm JOIN users u ON wm.user_id = u.id WHERE wm.workspace_id = ?').all(access.workspace_id) as Array<{ id: string; name: string }>;
       mentions.forEach((m: string) => {
-        const mentioned = members.find(mem => mem.name.toLowerCase().startsWith(m.slice(1).toLowerCase()));
+        const tag = m.slice(1).toLowerCase();
+        const mentioned = members.find(mem => mem.name.toLowerCase().includes(tag));
         if (mentioned && mentioned.id !== req.user!.userId) {
-          const notifId = crypto.randomUUID();
-          db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(notifId, mentioned.id, card.board_id, cardId, `Mentioned in "${card.title}"`, createdAt);
-          io.to(`user:${mentioned.id}`).emit('notification', { id: notifId, boardId: card.board_id, cardId, message: `Mentioned in "${card.title}"`, createdAt });
+          notifiedUsers.add(mentioned.id);
         }
       });
     }
+
+    if (card.assignee_id && card.assignee_id !== req.user!.userId) {
+      notifiedUsers.add(card.assignee_id);
+    }
+
+    notifiedUsers.forEach((targetId) => {
+      const notifId = crypto.randomUUID();
+      const msg = `New comment on "${card.title}"`;
+      db.prepare('INSERT INTO notifications (id, user_id, board_id, card_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(notifId, targetId, card.board_id, cardId, msg, createdAt);
+      io.to(`user:${targetId}`).emit('notification', { id: notifId, boardId: card.board_id, cardId, message: msg, createdAt });
+    });
+
 
     io.to(`board:${card.board_id}`).emit('board-synced', { boardId: card.board_id });
     res.status(201).json({ id, card_id: cardId, user_id: req.user!.userId, content, created_at: createdAt });
