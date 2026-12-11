@@ -102,15 +102,15 @@ app.post('/api/auth/forgot-password', (req, res) => {
   if (!EMAIL_REGEX.test(email)) return res.status(400).json({ error: 'Valid email is required' });
 
   const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string } | undefined;
-  if (!user) return res.status(200).json({ message: 'If that email exists, a reset token has been generated.' });
-
-  const resetToken = crypto.randomBytes(24).toString('hex');
-  const expiresAt = Date.now() + 15 * 60 * 1000;
-  db.prepare('INSERT INTO password_resets (token, user_id, expires_at, used) VALUES (?, ?, ?, 0)')
-    .run(resetToken, user.id, expiresAt);
-
-  res.json({ message: 'One-time reset token generated (valid 15 mins)', resetToken });
+  if (user) {
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    db.prepare('INSERT INTO password_resets (token, user_id, expires_at, used) VALUES (?, ?, ?, 0)')
+      .run(resetToken, user.id, Date.now() + 15 * 60 * 1000);
+    console.log(`[Password Reset Dispatch] Email: ${email} | Token: ${resetToken}`);
+  }
+  res.json({ message: 'If that email exists, password reset instructions have been sent.' });
 });
+
 
 app.post('/api/auth/reset-password', async (req, res) => {
   try {

@@ -15,7 +15,7 @@ interface Props {
   onCreateCard: (listId: string, title: string) => void;
   onCreateList: (title: string) => void;
   onUpdateList: (listId: string, updates: { title?: string; is_archived?: number }) => void;
-  onDropCard: (cardId: string, targetListId: string) => void;
+  onDropCard: (cardId: string, targetListId: string, targetIndex?: number) => void;
 }
 
 export default function BoardView(props: Props) {
@@ -35,7 +35,12 @@ export default function BoardView(props: Props) {
         {visibleLists.map(list => {
           const listCards = cards.filter(c => c.list_id === list.id);
           return (
-            <div key={list.id} onDragOver={e => e.preventDefault()} onDrop={() => { if (draggedCardId) { onDropCard(draggedCardId, list.id); setDraggedCardId(null); } }} className="w-64 shrink-0 bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 rounded-xl p-2.5 flex flex-col max-h-full">
+            <div
+              key={list.id}
+              onDragOver={e => e.preventDefault()}
+              onDrop={() => { if (draggedCardId) { onDropCard(draggedCardId, list.id); setDraggedCardId(null); } }}
+              className="w-64 shrink-0 bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 rounded-xl p-2.5 flex flex-col max-h-full"
+            >
               <div className="flex items-center justify-between gap-1 mb-2.5 px-1">
                 {editingListId === list.id ? (
                   <input
@@ -66,14 +71,28 @@ export default function BoardView(props: Props) {
               </div>
 
               <div className="space-y-2 overflow-y-auto flex-1 pr-0.5">
-                {listCards.map(card => {
+                {listCards.map((card, idx) => {
                   const cardLabels: string[] = JSON.parse(card.labels || '[]');
                   const cardChecks: any[] = JSON.parse(card.checklist || '[]');
                   const editingUser = presence.find(p => p.editingCardId === card.id && p.userId !== currentUserId);
                   const assignee = members.find(m => m.id === card.assignee_id);
 
                   return (
-                    <div key={card.id} draggable={canEdit} onDragStart={() => setDraggedCardId(card.id)} onClick={() => onSelectCard(card)} className={`p-2.5 rounded-lg bg-white dark:bg-slate-800 border shadow-sm cursor-pointer transition hover:border-indigo-500 ${editingUser ? 'border-indigo-500 ring-2 ring-indigo-500/30' : 'border-slate-200 dark:border-slate-700'}`}>
+                    <div
+                      key={card.id}
+                      draggable={canEdit}
+                      onDragStart={() => setDraggedCardId(card.id)}
+                      onDragOver={e => e.preventDefault()}
+                      onDrop={e => {
+                        e.stopPropagation();
+                        if (draggedCardId && draggedCardId !== card.id) {
+                          onDropCard(draggedCardId, list.id, idx);
+                          setDraggedCardId(null);
+                        }
+                      }}
+                      onClick={() => onSelectCard(card)}
+                      className={`p-2.5 rounded-lg bg-white dark:bg-slate-800 border shadow-sm cursor-pointer transition hover:border-indigo-500 ${editingUser ? 'border-indigo-500 ring-2 ring-indigo-500/30' : 'border-slate-200 dark:border-slate-700'}`}
+                    >
                       {editingUser && <div className="text-[10px] font-medium text-indigo-500 mb-1">✎ {editingUser.name} editing...</div>}
                       {cardLabels.length > 0 && (
                         <div className="flex flex-wrap gap-1 mb-1">

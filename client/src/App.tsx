@@ -71,7 +71,17 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <BoardView lists={sync.lists} cards={filteredCards} members={sync.members} presence={sync.presence} activities={sync.activities} currentUserId={user.id} canEdit={canEdit} showHistory={showHistory} onSelectCard={c => { setSelectedCard(c); if (sync.currentBoardId) sync.socketRef.current?.emit('editing-card', { boardId: sync.currentBoardId, cardId: c.id }); }} onCreateCard={async (listId, title) => { if (!sync.currentBoardId) return; const lc = sync.cards.filter(c => c.list_id === listId); await sync.mutateWithOffline(`/api/boards/${sync.currentBoardId}/cards`, 'POST', { listId, title, position: lc.length > 0 ? Math.max(...lc.map(c => c.position)) + 1000 : 1000 }); }} onCreateList={async title => { if (sync.currentBoardId) await sync.mutateWithOffline(`/api/boards/${sync.currentBoardId}/lists`, 'POST', { title, position: (sync.lists.length + 1) * 1000 }); }} onUpdateList={async (listId, updates) => { await sync.mutateWithOffline(`/api/boards/lists/${listId}`, 'PATCH', updates); }} onDropCard={async (cardId, targetListId) => { const c = sync.cards.find(x => x.id === cardId); if (!c) return; const tc = sync.cards.filter(x => x.list_id === targetListId && x.id !== c.id); await sync.mutateWithOffline(`/api/boards/cards/${c.id}`, 'PATCH', { list_id: targetListId, position: tc.length > 0 ? Math.max(...tc.map(x => x.position)) + 1000 : 1000, expectedVersion: c.version }); }} />
+            <BoardView lists={sync.lists} cards={filteredCards} members={sync.members} presence={sync.presence} activities={sync.activities} currentUserId={user.id} canEdit={canEdit} showHistory={showHistory} onSelectCard={c => { setSelectedCard(c); if (sync.currentBoardId) sync.socketRef.current?.emit('editing-card', { boardId: sync.currentBoardId, cardId: c.id }); }} onCreateCard={async (listId, title) => { if (!sync.currentBoardId) return; const lc = sync.cards.filter(c => c.list_id === listId); await sync.mutateWithOffline(`/api/boards/${sync.currentBoardId}/cards`, 'POST', { listId, title, position: lc.length > 0 ? Math.max(...lc.map(c => c.position)) + 1000 : 1000 }); }} onCreateList={async title => { if (sync.currentBoardId) await sync.mutateWithOffline(`/api/boards/${sync.currentBoardId}/lists`, 'POST', { title, position: (sync.lists.length + 1) * 1000 }); }} onUpdateList={async (listId, updates) => { await sync.mutateWithOffline(`/api/boards/lists/${listId}`, 'PATCH', updates); }} onDropCard={async (cardId, targetListId, targetIndex) => {
+              const c = sync.cards.find(x => x.id === cardId);
+              if (!c) return;
+              const tc = sync.cards.filter(x => x.list_id === targetListId && x.id !== c.id);
+              let position = tc.length > 0 ? Math.max(...tc.map(x => x.position)) + 1000 : 1000;
+              if (targetIndex !== undefined && tc.length > 0) {
+                if (targetIndex === 0) position = tc[0].position / 2;
+                else if (targetIndex < tc.length) position = (tc[targetIndex - 1].position + tc[targetIndex].position) / 2;
+              }
+              await sync.mutateWithOffline(`/api/boards/cards/${c.id}`, 'PATCH', { list_id: targetListId, position, expectedVersion: c.version });
+            }} />
           )}
         </div>
       </div>

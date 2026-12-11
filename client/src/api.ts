@@ -30,6 +30,10 @@ export function enqueueOfflineAction(action: Omit<OfflineAction, 'id' | 'timesta
 export function clearOfflineQueue() {
   localStorage.removeItem(QUEUE_KEY);
 }
+export function removeOfflineAction(id: string) {
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(getOfflineQueue().filter(i => i.id !== id)));
+}
+
 
 export async function apiFetch(path: string, options: RequestInit = {}) {
   const token = getToken();

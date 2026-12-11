@@ -124,5 +124,7 @@ db.exec(`
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 `);
+try { db.exec('ALTER TABLE workspace_invites ADD COLUMN max_uses INTEGER DEFAULT 1;'); } catch {}
+try { db.exec('ALTER TABLE workspace_invites ADD COLUMN used_count INTEGER DEFAULT 0;'); } catch {}
 
 export default db;
